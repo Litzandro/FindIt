@@ -103,7 +103,7 @@ export default function PublicarScreen() {
     }
   }
 
-  function publicar() {
+  async function publicar() {
     if (envioEnCurso.current) return;
     const nuevosErrores = validarPublicacion(formulario);
     setErrores(nuevosErrores);
@@ -115,12 +115,13 @@ export default function PublicarScreen() {
     envioEnCurso.current = true;
     setEnviando(true);
     try {
-      agregarPublicacion(formulario);
+      await agregarPublicacion(formulario);
       router.dismissTo('/');
-    } catch {
+    } catch (error) {
       envioEnCurso.current = false;
       setEnviando(false);
-      setErrorGeneral('No pudimos añadir la publicación. Revisa los datos y vuelve a intentarlo.');
+      setErrorGeneral(error instanceof Error ? error.message : 'No pudimos guardar la publicación.');
+      scroll.current?.scrollTo({ y: 0, animated: true });
     }
   }
 
@@ -142,8 +143,8 @@ export default function PublicarScreen() {
             <Text style={styles.subtitulo}>Cuéntanos qué pasó y dónde. Los campos con * son obligatorios.</Text>
 
             <View style={styles.aviso}>
-              <Text style={styles.avisoTitulo}>Prueba local</Text>
-              <Text style={styles.avisoTexto}>Tu publicación aparecerá en este catálogo y se perderá al recargar o cerrar la aplicación.</Text>
+              <Text style={styles.avisoTitulo}>Publicación en FindIt</Text>
+              <Text style={styles.avisoTexto}>Tu publicación se guardará en la base de datos. Por ahora publica sin fotografía.</Text>
             </View>
             {errorGeneral !== '' && <Text accessibilityRole="alert" style={styles.resumenError}>{errorGeneral}</Text>}
 
@@ -237,7 +238,7 @@ export default function PublicarScreen() {
                 disabled={enviando}
                 onPress={publicar}
                 style={({ pressed }) => [styles.publicarBoton, (pressed || enviando) && styles.presionado]}>
-                <Text style={styles.publicarTexto}>{enviando ? 'Añadiendo…' : 'Publicar prueba'}</Text>
+                <Text style={styles.publicarTexto}>{enviando ? 'Añadiendo…' : 'Publicar objeto'}</Text>
               </Pressable>
             </View>
           </View>
@@ -290,3 +291,4 @@ const styles = StyleSheet.create({
   publicarBoton: { minHeight: 54, backgroundColor: tema.verde, borderRadius: 15, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 16, marginTop: 4 },
   publicarTexto: { color: '#FFFFFF', fontSize: 17, fontWeight: '700' },
 });
+

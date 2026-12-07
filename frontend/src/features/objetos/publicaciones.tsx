@@ -1,4 +1,6 @@
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
+import { getSupabaseClient } from '@/lib/supabase';
+import { useAuth } from '@/features/auth/auth-context';
 import {
   validarPublicacion,
   type EntradaPublicacion,
@@ -7,46 +9,15 @@ import {
 
 type PublicacionesContexto = {
   objetos: ObjetoPublicado[];
-  agregarPublicacion: (entrada: EntradaPublicacion) => void;
+  agregarPublicacion: (entrada: EntradaPublicacion) => Promise<void>;
 };
 
 const PublicacionesContext = createContext<PublicacionesContexto | undefined>(undefined);
-
-function fechaHaceDias(dias: number, fechaBase: Date): string {
-  const fecha = new Date(fechaBase.getTime());
-  fecha.setDate(fecha.getDate() - dias);
-  const anio = String(fecha.getFullYear()).padStart(4, '0');
-  const mes = String(fecha.getMonth() + 1).padStart(2, '0');
-  const dia = String(fecha.getDate()).padStart(2, '0');
-  return `${anio}-${mes}-${dia}`;
-}
 
 // Separamos las partes de la fecha para evitar desplazamientos por zona horaria.
 function fechaParaMostrar(fechaSuceso: string): string {
   const [anio, mes, dia] = fechaSuceso.split('-');
   return `${dia}/${mes}/${anio}`;
-}
-
-function crearEjemplos(fechaBase = new Date(2026, 9, 29, 12)): ObjetoPublicado[] {
-  // La fecha fija permite que el HTML y el primer render cliente coincidan.
-  const hoy = fechaHaceDias(0, fechaBase);
-  const ayer = fechaHaceDias(1, fechaBase);
-  const anteayer = fechaHaceDias(2, fechaBase);
-  const ejemplos: (EntradaPublicacion & { icono: string })[] = [
-    { titulo: 'Mochila negra', tipo: 'perdido', categoria: 'Bolsos y mochilas', lugar: 'Universidad', zona: 'Biblioteca', fechaSuceso: hoy, descripcion: 'Mochila negra extraviada en la biblioteca.', icono: '🎒' },
-    { titulo: 'Llaves con llavero rojo', tipo: 'encontrado', categoria: 'Llaves', lugar: 'Mall Megaplaza', zona: 'Zona de bancos', fechaSuceso: ayer, descripcion: 'Juego de llaves encontrado cerca de la zona de bancos.', icono: '🔑' },
-    { titulo: 'Audífonos blancos', tipo: 'perdido', categoria: 'Electrónicos', lugar: 'Universidad', zona: 'Edificio B', fechaSuceso: anteayer, descripcion: 'Audífonos blancos extraviados cerca del edificio B.', icono: '🎧' },
-    { titulo: 'Billetera café', tipo: 'encontrado', categoria: 'Otros', lugar: 'Mall Megaplaza', zona: 'Zona de comida', fechaSuceso: hoy, descripcion: 'Billetera café encontrada en la zona de comida.', icono: '👛' },
-    { titulo: 'Paraguas azul', tipo: 'perdido', categoria: 'Otros', lugar: 'Mall Megaplaza', zona: 'Parqueo', fechaSuceso: ayer, descripcion: 'Paraguas azul extraviado en el parqueo.', icono: '☂️' },
-    { titulo: 'Cargador de laptop', tipo: 'encontrado', categoria: 'Electrónicos', lugar: 'Universidad', zona: 'Aula 12', fechaSuceso: ayer, descripcion: 'Cargador de laptop encontrado en el aula 12.', icono: '🔌' },
-  ];
-
-  return ejemplos.map((ejemplo, indice) => ({
-    ...ejemplo,
-    id: `ejemplo-${indice + 1}`,
-    fecha: fechaParaMostrar(ejemplo.fechaSuceso),
-    esEjemplo: true,
-  }));
 }
 
 function iconoDeCategoria(categoria: string): string {
@@ -58,38 +29,67 @@ function iconoDeCategoria(categoria: string): string {
   }
 }
 
-// Este estado se comparte entre rutas, pero se pierde al recargar o cerrar la app.
+const campos = 'id,type,title,description,occurred_on,zone_description,categories(name),places(name),zones(name)';
+type Fila = {
+  id: string; type: string; title: string; description: string;
+  occurred_on: string; zone_description: string | null;
+  categories: { name: string } | null; places: { name: string } | null;
+  zones: { name: string } | null;
+};
+function convertir(fila: Fila): ObjetoPublicado {
+  const categoria = fila.categories?.name ?? 'Otros';
+  return { id: fila.id, titulo: fila.title,
+    tipo: fila.type === 'lost' ? 'perdido' : 'encontrado',
+    categoria, lugar: fila.places?.name ?? '',
+    zona: fila.zone_description ?? fila.zones?.name ?? '',
+    fechaSuceso: fila.occurred_on, fecha: fechaParaMostrar(fila.occurred_on),
+    descripcion: fila.description, icono: iconoDeCategoria(categoria), esEjemplo: false };
+}
+
 export function PublicacionesProvider({ children }: { children: ReactNode }) {
-  const [objetos, setObjetos] = useState<ObjetoPublicado[]>(crearEjemplos);
-  const siguienteId = useRef(0);
-
+  const { usuario, cargando } = useAuth();
+  const [objetos, setObjetos] = useState<ObjetoPublicado[]>([]);
+  const usuarioId = usuario?.id;
   useEffect(() => {
-    const ejemplosActualizados = crearEjemplos(new Date());
-    // Solo actualiza los ejemplos; conserva las publicaciones del usuario.
-    setObjetos((actuales) => actuales.map((objeto) => objeto.esEjemplo
-      ? ejemplosActualizados.find((ejemplo) => ejemplo.id === objeto.id) ?? objeto
-      : objeto));
-  }, []);
-
-  function agregarPublicacion(entrada: EntradaPublicacion): void {
-    const errores = validarPublicacion(entrada);
-    if (Object.keys(errores).length > 0) {
-      throw new Error('Revisa los campos de la publicación antes de continuar.');
+    if (cargando) return;
+    let activo = true;
+    setObjetos([]);
+    async function cargar() {
+      try {
+        const { data, error } = await getSupabaseClient().from('posts')
+          .select(campos).eq('status', 'open').order('created_at', { ascending: false });
+        if (error) throw error;
+        if (activo) setObjetos((data as unknown as Fila[]).map(convertir));
+      } catch (error) { console.error('Error al cargar publicaciones:', error); }
     }
+    void cargar();
+    return () => { activo = false; };
+  }, [usuarioId, cargando]);
 
-    siguienteId.current += 1;
-    const nuevoObjeto: ObjetoPublicado = {
-      ...entrada,
-      titulo: entrada.titulo.trim(),
-      zona: entrada.zona.trim(),
-      descripcion: entrada.descripcion.trim(),
-      id: `local-${siguienteId.current}`,
-      fecha: fechaParaMostrar(entrada.fechaSuceso),
-      icono: iconoDeCategoria(entrada.categoria),
-      esEjemplo: false,
-    };
-
-    setObjetos((actuales) => [nuevoObjeto, ...actuales]);
+  async function agregarPublicacion(entrada: EntradaPublicacion): Promise<void> {
+    if (Object.keys(validarPublicacion(entrada)).length > 0) {
+      throw new Error('Revisa los campos de la publicación.');
+    }
+    if (entrada.fotoUri) throw new Error('Por ahora publica sin foto. El almacenamiento se habilitará en la siguiente etapa.');
+    const supabase = getSupabaseClient();
+    const { data: auth, error: authError } = await supabase.auth.getUser();
+    if (authError || !auth.user) throw new Error('Inicia sesión antes de publicar.');
+    const [categoria, lugar] = await Promise.all([
+      supabase.from('categories').select('id').eq('name', entrada.categoria).single(),
+      supabase.from('places').select('id').eq('name', entrada.lugar).single(),
+    ]);
+    if (categoria.error || lugar.error || !categoria.data || !lugar.data) {
+      throw new Error('No se encontró la categoría o el lugar en la base de datos.');
+    }
+    const { data, error } = await supabase.from('posts').insert({
+      type: entrada.tipo === 'perdido' ? 'lost' : 'found',
+      title: entrada.titulo.trim(), description: entrada.descripcion.trim(),
+      category_id: categoria.data.id, place_id: lugar.data.id,
+      zone_description: entrada.zona.trim(), occurred_on: entrada.fechaSuceso,
+    }).select(campos).single();
+    if (error) throw new Error(error.message);
+    const nuevo = convertir(data as unknown as Fila);
+    setObjetos(actuales => [nuevo, ...actuales.filter(o => o.id !== nuevo.id)]);
   }
 
   return (
@@ -106,3 +106,4 @@ export function usePublicaciones(): PublicacionesContexto {
   }
   return contexto;
 }
+

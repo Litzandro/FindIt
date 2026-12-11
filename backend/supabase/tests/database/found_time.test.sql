@@ -1,0 +1,18 @@
+begin;
+create extension if not exists pgtap with schema extensions;
+set local search_path = public, extensions, pg_catalog;
+grant usage on schema extensions to authenticated;
+grant execute on all functions in schema extensions to authenticated;
+select plan(5);
+insert into auth.users(id,email) values ('92000000-0000-4000-8000-000000000001','timestamp@example.invalid');
+set local role authenticated;
+set local "request.jwt.claim.sub"='92000000-0000-4000-8000-000000000001';
+set local "request.jwt.claims"='{"sub":"92000000-0000-4000-8000-000000000001","role":"authenticated"}';
+select lives_ok($$insert into public.posts(type,category_id,place_id,zone_description,title) values('found','10000000-0000-4000-8000-000000000001','20000000-0000-4000-8000-000000000001','Biblioteca','Hallazgo automático pgTAP')$$,'Un hallazgo no necesita fecha enviada por el cliente');
+select ok((select occurred_at is not null and occurred_on=(occurred_at at time zone 'America/Tegucigalpa')::date from public.posts where title='Hallazgo automático pgTAP'),'El servidor registra fecha y hora de Honduras');
+select throws_ok($$update public.posts set occurred_on=occurred_on-1 where title='Hallazgo automático pgTAP'$$,'P0001','El tipo, la fecha y la hora de un hallazgo no se pueden modificar.','No se puede modificar la fecha');
+select throws_ok($$update public.posts set occurred_at=now() where title='Hallazgo automático pgTAP'$$,'42501',null,'El cliente no puede modificar la hora');
+select lives_ok($$update public.posts set status='resolved' where title='Hallazgo automático pgTAP'$$,'El propietario todavía puede cerrar el hallazgo');
+reset role;
+select * from finish();
+rollback;

@@ -1,109 +1,76 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
-import { getSupabaseClient } from '@/lib/supabase';
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useAuth } from '@/features/auth/auth-context';
-import {
-  validarPublicacion,
-  type EntradaPublicacion,
-  type ObjetoPublicado,
-} from './modelo';
+import { getSupabaseClient } from '@/lib/supabase';
+import { subirImagen } from './imagenes';
+import { fechaHoraHallazgo, validarPublicacion, type EntradaPublicacion, type ObjetoPublicado } from './modelo';
 
 type PublicacionesContexto = {
-  objetos: ObjetoPublicado[];
-  agregarPublicacion: (entrada: EntradaPublicacion) => Promise<void>;
+  objetos: ObjetoPublicado[]; cargando: boolean; error: string; recargar: () => Promise<void>;
+  agregarPublicacion: (entrada: EntradaPublicacion, editar?:string) => Promise<string>;
+  cambiarEstado: (id: string, estado: 'resolved' | 'archived' | 'open') => Promise<void>;
 };
-
 const PublicacionesContext = createContext<PublicacionesContexto | undefined>(undefined);
-
-// Separamos las partes de la fecha para evitar desplazamientos por zona horaria.
-function fechaParaMostrar(fechaSuceso: string): string {
-  const [anio, mes, dia] = fechaSuceso.split('-');
-  return `${dia}/${mes}/${anio}`;
+export async function nombrePublico(id: string): Promise<string> {
+  const { data } = await getSupabaseClient().rpc('public_display_name', { person: id });
+  return typeof data === 'string' ? data : 'Usuario FindIt';
 }
-
-function iconoDeCategoria(categoria: string): string {
-  switch (categoria) {
-    case 'Llaves': return '🔑';
-    case 'Bolsos y mochilas': return '🎒';
-    case 'Electrónicos': return '🔌';
-    default: return '📦';
-  }
-}
-
-const campos = 'id,type,title,description,occurred_on,zone_description,categories(name),places(name),zones(name)';
-type Fila = {
-  id: string; type: string; title: string; description: string;
-  occurred_on: string; zone_description: string | null;
-  categories: { name: string } | null; places: { name: string } | null;
-  zones: { name: string } | null;
-};
-function convertir(fila: Fila): ObjetoPublicado {
-  const categoria = fila.categories?.name ?? 'Otros';
-  return { id: fila.id, titulo: fila.title,
-    tipo: fila.type === 'lost' ? 'perdido' : 'encontrado',
-    categoria, lugar: fila.places?.name ?? '',
-    zona: fila.zone_description ?? fila.zones?.name ?? '',
-    fechaSuceso: fila.occurred_on, fecha: fechaParaMostrar(fila.occurred_on),
-    descripcion: fila.description, icono: iconoDeCategoria(categoria), esEjemplo: false };
-}
-
 export function PublicacionesProvider({ children }: { children: ReactNode }) {
-  const { usuario, cargando } = useAuth();
+  const { usuario, cargando: cargandoAuth } = useAuth();
+  const id = usuario?.id;
   const [objetos, setObjetos] = useState<ObjetoPublicado[]>([]);
-  const usuarioId = usuario?.id;
+  const [cargando, setCargando] = useState(true);
+  const [error, setError] = useState('');
+  const revision = useRef(0);
+  const enCurso = useRef(false);
+  const [datosDe, setDatosDe] = useState<string | undefined>(undefined);
+  const recargar = useCallback(async (visible = true) => {
+    if (!visible && enCurso.current) return;
+    enCurso.current = true;
+    const actual = ++revision.current;
+    if (visible) setCargando(true);
+    setError('');
+    try {
+      const { data, error: fallo } = await getSupabaseClient().from('posts').select('*, categories(name), places(name), zones(name)').order('created_at', { ascending: false });
+      if (fallo) throw fallo;
+      const nombres = new Map<string, string>();
+      await Promise.all([...new Set((data ?? []).map(p => String(p.owner_id)))].map(async autor => { nombres.set(autor, await nombrePublico(autor)); }));
+      const resultado: ObjetoPublicado[] = (data ?? []).map(p => ({
+        id: p.id, titulo: p.title, tipo: p.type === 'found' ? 'encontrado' : 'perdido', categoria: p.categories?.name ?? 'Otros', lugar: p.places?.name ?? '', zona: p.zones?.name ?? p.zone_description ?? '', fechaSuceso: p.occurred_on, horaSuceso: p.occurred_at ? fechaHoraHallazgo(new Date(p.occurred_at)) : undefined, fecha: String(p.occurred_on).split('-').reverse().join('/'), descripcion: p.description, fotoUri: p.photo_url ?? undefined, fotos:p.extra_photos??[], icono: '♙', esEjemplo: false, ownerId: p.owner_id, autor: nombres.get(p.owner_id), estado: p.status,
+      }));
+      if (actual === revision.current) setObjetos(resultado);
+    } catch (e) { if (actual === revision.current) setError(e instanceof Error ? e.message : 'No se pudieron cargar las publicaciones.'); }
+    finally { if (actual === revision.current) { setDatosDe(id); setCargando(false); enCurso.current = false; } }
+  }, [id]);
   useEffect(() => {
-    if (cargando) return;
-    let activo = true;
-    setObjetos([]);
-    async function cargar() {
-      try {
-        const { data, error } = await getSupabaseClient().from('posts')
-          .select(campos).eq('status', 'open').order('created_at', { ascending: false });
-        if (error) throw error;
-        if (activo) setObjetos((data as unknown as Fila[]).map(convertir));
-      } catch (error) { console.error('Error al cargar publicaciones:', error); }
-    }
-    void cargar();
-    return () => { activo = false; };
-  }, [usuarioId, cargando]);
-
-  async function agregarPublicacion(entrada: EntradaPublicacion): Promise<void> {
-    if (Object.keys(validarPublicacion(entrada)).length > 0) {
-      throw new Error('Revisa los campos de la publicación.');
-    }
-    if (entrada.fotoUri) throw new Error('Por ahora publica sin foto. El almacenamiento se habilitará en la siguiente etapa.');
+    setObjetos([]); enCurso.current = false;
+    if (cargandoAuth) return;
+    void recargar();
+    const timer = setInterval(() => void recargar(false), 15000);
+    return () => { clearInterval(timer); revision.current++; enCurso.current = false; };
+  }, [id, cargandoAuth, recargar]);
+  async function agregarPublicacion(entrada: EntradaPublicacion, editar?:string) {
+    if (!id) throw new Error('Inicia sesión para publicar.');
+    if (Object.keys(validarPublicacion(entrada)).length) throw new Error('Revisa los campos.');
     const supabase = getSupabaseClient();
-    const { data: auth, error: authError } = await supabase.auth.getUser();
-    if (authError || !auth.user) throw new Error('Inicia sesión antes de publicar.');
-    const [categoria, lugar] = await Promise.all([
-      supabase.from('categories').select('id').eq('name', entrada.categoria).single(),
-      supabase.from('places').select('id').eq('name', entrada.lugar).single(),
-    ]);
-    if (categoria.error || lugar.error || !categoria.data || !lugar.data) {
-      throw new Error('No se encontró la categoría o el lugar en la base de datos.');
-    }
-    const { data, error } = await supabase.from('posts').insert({
-      type: entrada.tipo === 'perdido' ? 'lost' : 'found',
-      title: entrada.titulo.trim(), description: entrada.descripcion.trim(),
-      category_id: categoria.data.id, place_id: lugar.data.id,
-      zone_description: entrada.zona.trim(), occurred_on: entrada.fechaSuceso,
-    }).select(campos).single();
-    if (error) throw new Error(error.message);
-    const nuevo = convertir(data as unknown as Fila);
-    setObjetos(actuales => [nuevo, ...actuales.filter(o => o.id !== nuevo.id)]);
+    const [categoria,lugar] = await Promise.all([supabase.from('categories').select('id').eq('name',entrada.categoria).single(),supabase.from('places').select('id').eq('name',entrada.lugar).single()]);
+    if (categoria.error || lugar.error) throw new Error('No se encontró el catálogo de lugares o categorías.');
+    const nuevas=await Promise.all((entrada.fotosNuevas??[]).map(f=>subirImagen(id,f.base64,f.mime)));
+    const foto = entrada.fotoBase64 ? await subirImagen(id, entrada.fotoBase64, entrada.fotoMime) : undefined;
+    const valores={title:entrada.titulo.trim(),type:entrada.tipo==='encontrado'?'found':'lost',category_id:categoria.data.id,place_id:lugar.data.id,zone_description:entrada.zona.trim(),zone_id:null,description:entrada.descripcion.trim(),...(entrada.tipo==='perdido'?{occurred_on:entrada.fechaSuceso}:{}),photo_url:foto?.url??(editar?entrada.fotoUri??null:null),extra_photos:[...(entrada.fotos??[]),...nuevas.map(x=>x.url)]};
+    const {data,error:fallo}=await (editar?supabase.from('posts').update(valores).eq('id',editar).eq('status','open'):supabase.from('posts').insert(valores)).select('id').single();
+    if(fallo){await supabase.storage.from('findit-images').remove([...nuevas.map(x=>x.ruta),...(foto?[foto.ruta]:[])]);throw fallo;}
+    await recargar(); return data.id as string;
   }
 
-  return (
-    <PublicacionesContext.Provider value={{ objetos, agregarPublicacion }}>
-      {children}
-    </PublicacionesContext.Provider>
-  );
+  async function cambiarEstado(idObjeto: string, estado: 'resolved' | 'archived' | 'open') {
+    const { error: fallo } = await getSupabaseClient().from('posts').update({ status: estado }).eq('id', idObjeto).select('id').single();
+    if (fallo) throw fallo;
+    await recargar();
+  }
+  return <PublicacionesContext.Provider value={{ objetos: datosDe === id ? objetos : [], cargando: cargando || datosDe !== id, error, recargar, agregarPublicacion, cambiarEstado }}>{children}</PublicacionesContext.Provider>;
 }
-
-export function usePublicaciones(): PublicacionesContexto {
+export function usePublicaciones() {
   const contexto = useContext(PublicacionesContext);
-  if (contexto === undefined) {
-    throw new Error('usePublicaciones debe usarse dentro de PublicacionesProvider.');
-  }
+  if (!contexto) throw new Error('usePublicaciones debe usarse dentro de PublicacionesProvider.');
   return contexto;
 }
-

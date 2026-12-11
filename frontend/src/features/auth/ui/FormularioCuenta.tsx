@@ -1,16 +1,16 @@
+import { Pressable, View } from '@/components/ui/modo-visual';
 import { Text, TextInput } from '@/components/ui/inter-text';
-import { router } from 'expo-router';
-import { Pressable, StyleSheet, View } from 'react-native';
-import { Skeleton, SkeletonPerfil } from '@/components/ui/skeleton';
+import { StyleSheet } from 'react-native';
+import { Skeleton } from '@/components/ui/skeleton';
 import { tema, tipografia } from '@/features/inicio/ui/tema-findit';
 import { useCuenta } from '@/features/auth/use-cuenta';
-import { usePublicaciones } from '@/features/objetos/publicaciones';
+import Perfil from '@/features/casos/ui/Perfil';
 
 type Cuenta = ReturnType<typeof useCuenta>;
 
-function Campo({ titulo, valor, onChangeText, placeholder, secreto = false, nombre = false }: {
+function Campo({ titulo, valor, onChangeText, placeholder, secreto = false, nombre = false, nuevo = false }: {
   titulo: string; valor: string; onChangeText: (valor: string) => void; placeholder: string;
-  secreto?: boolean; nombre?: boolean;
+  secreto?: boolean; nombre?: boolean; nuevo?: boolean;
 }) {
   return (
     <View style={styles.campo}>
@@ -23,7 +23,7 @@ function Campo({ titulo, valor, onChangeText, placeholder, secreto = false, nomb
         placeholder={placeholder}
         placeholderTextColor="#929B96"
         autoCapitalize={nombre ? 'words' : 'none'}
-        autoComplete={secreto ? 'password' : nombre ? 'name' : 'email'}
+        autoComplete={secreto ? (nuevo ? 'new-password' : 'current-password') : nombre ? 'name' : 'email'}
         keyboardType={secreto || nombre ? 'default' : 'email-address'}
         secureTextEntry={secreto}
         returnKeyType="next"
@@ -63,8 +63,9 @@ export function FormularioCuenta({ cuenta }: { cuenta: Cuenta }) {
       <Avisos cuenta={cuenta} />
       {registrar && <Campo titulo="Nombre completo" valor={cuenta.nombre} onChangeText={cuenta.setNombre} placeholder="Tu nombre" nombre />}
       <Campo titulo="Correo electrónico" valor={cuenta.correo} onChangeText={cuenta.setCorreo} placeholder="tu@correo.com" />
-      <Campo titulo="Contraseña" valor={cuenta.contrasena} onChangeText={cuenta.setContrasena} placeholder={registrar ? 'Mínimo 8 caracteres' : 'Tu contraseña'} secreto />
-      {registrar && <Campo titulo="Confirmar contraseña" valor={cuenta.confirmacion} onChangeText={cuenta.setConfirmacion} placeholder="Repite tu contraseña" secreto />}
+      <Campo titulo="Contraseña" valor={cuenta.contrasena} onChangeText={cuenta.setContrasena} placeholder={registrar ? 'Mínimo 8 caracteres' : 'Tu contraseña'} secreto nuevo={registrar} />
+      {registrar && <Campo titulo="Confirmar contraseña" valor={cuenta.confirmacion} onChangeText={cuenta.setConfirmacion} placeholder="Repite tu contraseña" secreto nuevo />}
+      {registrar && !!cuenta.confirmacion && cuenta.confirmacion !== cuenta.contrasena && <Text style={{ color: tema.error, fontSize: 13 }}>Las contraseñas no coinciden.</Text>}
       {registrar ? (
         <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: cuenta.terminos }} onPress={() => cuenta.setTerminos(!cuenta.terminos)} style={styles.terminos}>
           <View style={[styles.cuadro, cuenta.terminos && styles.cuadroActivo]}><Text style={styles.marcaCheck}>{cuenta.terminos ? '✓' : ''}</Text></View>
@@ -78,9 +79,6 @@ export function FormularioCuenta({ cuenta }: { cuenta: Cuenta }) {
       <Pressable accessibilityRole="button" onPress={() => void cuenta.enviar()} disabled={cuenta.procesando || !!cuenta.errorConfiguracion} style={[styles.boton, cuenta.procesando && styles.desactivado]}>
         <Text style={styles.botonTexto}>{cuenta.procesando ? 'Procesando…' : registrar ? 'Crear cuenta' : 'Iniciar sesión'}</Text>
       </Pressable>
-      <Pressable accessibilityRole="button" disabled accessibilityState={{ disabled: true }} style={[styles.botonAlterno, styles.googleDesactivado]}>
-        <Text style={styles.botonAlternoTexto}>🌐  Continuar con Google · próximamente</Text>
-      </Pressable>
       <View style={styles.pie}>
         <Text style={styles.pieTexto}>{registrar ? '¿Ya tienes cuenta?' : '¿No tienes cuenta?'}</Text>
         <Pressable accessibilityRole="button" onPress={() => cuenta.cambiarModo(registrar ? 'ingresar' : 'registrar')}>
@@ -92,38 +90,7 @@ export function FormularioCuenta({ cuenta }: { cuenta: Cuenta }) {
 }
 
 /** Vista de perfil según mockups; la edición se hace en una pantalla independiente. */
-export function PanelPerfil({ cuenta }: { cuenta: Cuenta }) {
-  const { objetos } = usePublicaciones();
-  // Las publicaciones no están asociadas al usuario ni guardadas remotamente todavía.
-  const pruebasLocales = objetos.filter((objeto) => !objeto.esEjemplo).length;
-  return (
-    <View style={styles.perfilPrincipal}>
-      <Text accessibilityRole="header" style={styles.titulo}>Mi perfil</Text>
-      <Avisos cuenta={cuenta} />
-      <View style={styles.avatar}><Text style={styles.avatarTexto}>{(cuenta.perfil?.display_name || cuenta.usuario?.email || 'F').trim()[0]?.toUpperCase()}</Text></View>
-      <Text style={styles.nombre}>{cuenta.perfil?.display_name || 'Tu nombre'}</Text>
-      <Text style={styles.correoPerfil}>{cuenta.usuario?.email}</Text>
-      {cuenta.cargandoPerfil ? <SkeletonPerfil /> : !!cuenta.errorPerfil && <Text style={styles.error}>{cuenta.errorPerfil}</Text>}
-      <View style={styles.estadisticas}>
-        <View style={styles.estadistica}><Text style={styles.numeroEstadistica}>{pruebasLocales}</Text><Text style={styles.etiquetaEstadistica}>Pruebas locales</Text></View>
-        <View style={styles.estadistica}><Text style={styles.numeroEstadistica}>—</Text><Text style={styles.etiquetaEstadistica}>Recuperados</Text></View>
-        <View style={styles.estadistica}><Text style={styles.numeroEstadistica}>—</Text><Text style={styles.etiquetaEstadistica}>Solicitudes</Text></View>
-      </View>
-      <Text style={styles.avisoPerfil}>Los contadores de recuperaciones y solicitudes estarán disponibles cuando se implemente su gestión. Las publicaciones de prueba solo existen durante esta sesión.</Text>
-      <View style={styles.opcionesPerfil}>
-        <Pressable accessibilityRole="button" onPress={() => router.push('/editar-perfil')} style={styles.filaPerfil}>
-          <Text style={styles.filaTexto}>Editar perfil</Text><Text style={styles.filaFlecha}>›</Text>
-        </Pressable>
-        <Pressable accessibilityRole="button" onPress={() => router.replace('/')} style={styles.filaPerfil}>
-          <Text style={styles.filaTexto}>Volver al inicio</Text><Text style={styles.filaFlecha}>›</Text>
-        </Pressable>
-      </View>
-      <Pressable accessibilityRole="button" disabled={cuenta.procesando} onPress={() => void cuenta.cerrarSesion()} style={styles.botonSalir}>
-        <Text style={styles.salirTexto}>{cuenta.procesando ? 'Cerrando…' : 'Cerrar sesión'}</Text>
-      </Pressable>
-    </View>
-  );
-}
+export function PanelPerfil({ cuenta: _cuenta }: { cuenta: Cuenta }) { return <Perfil />; }
 
 const styles = StyleSheet.create({
   contenido: { width: '100%', gap: 16 },
@@ -137,13 +104,12 @@ const styles = StyleSheet.create({
   terminos: { flexDirection: 'row', gap: 11, alignItems: 'center', minHeight: 44 },
   cuadro: { width: 20, height: 20, borderWidth: 1.5, borderColor: '#9EA7A2', borderRadius: 4, alignItems: 'center', justifyContent: 'center' },
   cuadroActivo: { backgroundColor: tema.verde, borderColor: tema.verde },
-  marcaCheck: { color: tema.panel, fontWeight: '800' },
+  marcaCheck: { color: '#FFFFFF', fontWeight: '800' },
   terminosTexto: { color: tema.secundario, fontSize: 13, flex: 1 },
   boton: { minHeight: 51, justifyContent: 'center', alignItems: 'center', backgroundColor: tema.verde, borderRadius: 11, paddingHorizontal: 10 },
-  botonTexto: { color: tema.panel, fontSize: 14, fontWeight: '800', fontFamily: tipografia.enfasis },
+  botonTexto: { color: '#FFFFFF', fontSize: 14, fontWeight: '800', fontFamily: tipografia.enfasis },
   botonAlterno: { minHeight: 49, justifyContent: 'center', alignItems: 'center', borderWidth: 1, borderColor: tema.borde, borderRadius: 11, backgroundColor: tema.fondo },
   botonAlternoTexto: { color: tema.texto, fontSize: 13, fontWeight: '700' },
-  googleDesactivado: { opacity: 0.63 },
   pie: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 5, marginTop: 2, flexWrap: 'wrap' },
   pieTexto: { fontSize: 13, color: tema.secundario },
   cargando: { gap: 18, paddingVertical: 35 },
@@ -151,7 +117,7 @@ const styles = StyleSheet.create({
   error: { backgroundColor: '#FCEDEA', color: tema.error, padding: 12, borderRadius: 10, fontSize: 13, lineHeight: 20 },
   exito: { backgroundColor: tema.verdeClaro, color: tema.verdeOscuro, padding: 12, borderRadius: 10, fontSize: 13, lineHeight: 20 },
   avatar: { width: 85, height: 85, borderRadius: 43, backgroundColor: tema.verde, justifyContent: 'center', alignItems: 'center', alignSelf: 'center', marginTop: 7 },
-  avatarTexto: { color: tema.panel, fontWeight: '800', fontSize: 38 },
+  avatarTexto: { color: '#FFFFFF', fontWeight: '800', fontSize: 38 },
   nombre: { color: tema.texto, textAlign: 'center', fontWeight: '800', fontSize: 25 },
   correoPerfil: { color: tema.secundario, textAlign: 'center', fontSize: 14, marginTop: -6 },
   perfilPrincipal: { width: '100%', gap: 16, alignItems: 'stretch' },

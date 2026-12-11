@@ -1,0 +1,17 @@
+import { protegerRutaWeb } from '@/features/auth/ui/proteger-ruta-web';
+import { useState } from 'react';
+import { StyleSheet, useWindowDimensions } from 'react-native';
+import IconoFindIt from '@/components/ui/icono-findit';
+import { Pressable,View } from '@/components/ui/modo-visual';
+import { Text } from '@/components/ui/inter-text';
+import { useCasos,type Aviso } from '@/features/casos/use-casos';
+import { Boton,Carga,Marco,ui } from '@/features/casos/ui/Marco';
+import { getSupabaseClient } from '@/lib/supabase';
+import { router } from 'expo-router';
+import { tema } from '@/features/inicio/ui/tema-findit';
+import { estados } from '@/features/casos/colaboracion';
+function Notificaciones(){const {width}=useWindowDimensions();const compacto=width<540;const {avisos,cargando,error,recargar}=useCasos();const [solo,setSolo]=useState(false);const [fallo,setFallo]=useState('');const [marcando,setMarcando]=useState(false);const sinLeer=avisos.some(n=>!n.read_at);async function leer(n?:Aviso){setFallo('');let q=getSupabaseClient().from('notifications').update({read_at:new Date().toISOString()}).is('read_at',null);if(n)q=q.eq('id',n.id);const r=await q;if(r.error){setFallo(r.error.message);return;}await recargar(false);if(n){if(n.kind==='message')router.push({pathname:'/mensajes',params:{id:n.target_id}});else if(n.kind==='delivery')router.push({pathname:'/entrega',params:{id:n.target_id}});else if(n.kind==='claim')router.push({pathname:'/mis-casos',params:{tab:'Solicitudes'}});else router.push({pathname:'/detalle',params:{id:n.target_id}});}}
+return <Marco titulo="" principal activo="Notificaciones"><View style={s.encabezado}><Text accessibilityRole="header" style={[ui.titulo,{flexShrink:1},compacto&&{fontSize:24}]}>Notificaciones</Text><Pressable accessibilityRole="button" accessibilityLabel="Marcar todas como leídas" disabled={marcando||cargando||!sinLeer} onPress={()=>{setMarcando(true);void leer().finally(()=>setMarcando(false));}} style={[s.accion,(marcando||cargando||!sinLeer)&&{opacity:.48}]}><IconoFindIt nombre="check-check" tamano={18} color={tema.verde}/><Text style={s.accionTexto}>{marcando?'Marcando…':compacto?'Leer todo':'Marcar todo como leído'}</Text></Pressable></View><View style={{flexDirection:'row',flexWrap:'wrap',gap:8}}><Boton texto="Todas" alterno={solo} onPress={()=>setSolo(false)}/><Boton texto="Sin leer" alterno={!solo} onPress={()=>setSolo(true)}/></View>{cargando?<Carga/>:error?<><Text style={ui.error}>{error}</Text><Boton texto="Reintentar" onPress={()=>void recargar()}/></>:<>{avisos.filter(n=>!solo||!n.read_at).map(n=><Pressable key={n.id} accessibilityRole="button" style={[ui.tarjeta,!n.read_at&&{borderColor:tema.verde}]} onPress={()=>void leer(n)}><Text style={ui.negrita}>{n.read_at?'':'● '}{n.title}</Text><Text style={ui.muted}>{estados[n.body]??n.body}</Text><Text style={ui.muted}>{new Date(n.created_at).toLocaleString('es-HN')}</Text></Pressable>)}{!avisos.filter(n=>!solo||!n.read_at).length&&<Text style={ui.muted}>No hay notificaciones para mostrar.</Text>}</>}{!!fallo&&<Text style={ui.error}>{fallo}</Text>}</Marco>;}
+
+const s=StyleSheet.create({encabezado:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',flexWrap:'wrap',gap:8},accion:{minHeight:40,flexDirection:'row',alignItems:'center',gap:5,justifyContent:'center',paddingVertical:6,paddingHorizontal:2},accionTexto:{fontWeight:'700',fontSize:13,color:tema.verde}});
+export default protegerRutaWeb(Notificaciones);

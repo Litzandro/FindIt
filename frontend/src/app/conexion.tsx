@@ -1,3 +1,4 @@
+import { protegerRutaWeb } from '@/features/auth/ui/proteger-ruta-web';
 import { Text } from '@/components/ui/inter-text';
 import { useCallback, useEffect, useState } from 'react';
 import { router } from 'expo-router';
@@ -8,7 +9,7 @@ import { getSupabaseClient } from '@/lib/supabase';
 type Item = { code: string; name: string };
 type Estado = { cargando: boolean; error: string | null; categorias: Item[]; lugares: Item[] };
 
-export default function ConexionSupabaseScreen() {
+function ConexionSupabaseScreen() {
   const [intento, setIntento] = useState(0);
   const [estado, setEstado] = useState<Estado>({
     cargando: true,
@@ -112,3 +113,5 @@ const styles = StyleSheet.create({
   boton: { marginTop: 4, backgroundColor: '#0D7F6B', borderRadius: 13, alignItems: 'center', padding: 15 },
   botonTexto: { fontSize: 16, color: 'white', fontWeight: '700' },
 });
+
+export default protegerRutaWeb(ConexionSupabaseScreen);

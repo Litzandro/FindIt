@@ -1,13 +1,18 @@
+import { protegerRutaWeb } from '@/features/auth/ui/proteger-ruta-web';
+import { Pressable, View } from '@/components/ui/modo-visual';
 import { Text, TextInput } from '@/components/ui/inter-text';
 import { useEffect, useRef, useState } from 'react';
-import { router } from 'expo-router';
+import { router,useLocalSearchParams } from 'expo-router';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { useAuth } from '@/features/auth/auth-context';
+import { rpc,errorTexto } from '@/features/casos/colaboracion';
+import { Boton } from '@/features/casos/ui/Marco';
 import * as ImagePicker from 'expo-image-picker';
-import { Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, View, type TextInputProps } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { Image, Platform, StyleSheet, type TextInputProps } from 'react-native';
 
-import { CATEGORIAS, LUGARES, fechaHoyLocal, validarPublicacion, type EntradaPublicacion } from '@/features/objetos/modelo';
+import { CATEGORIAS, LUGARES, fechaHoyLocal, fechaHoraHallazgo, validarPublicacion, type EntradaPublicacion } from '@/features/objetos/modelo';
 import { usePublicaciones } from '@/features/objetos/publicaciones';
-import MarcaFindIt from '@/components/marca-findit';
+import { Marco, useAncho } from '@/features/casos/ui/Marco';
 import { tema } from '@/features/inicio/ui/tema-findit';
 
 type ErroresFormulario = Partial<Record<keyof EntradaPublicacion, string>>;
@@ -44,9 +49,16 @@ function Opcion({ texto, seleccionada, onPress }: { texto: string; seleccionada:
   );
 }
 
-export default function PublicarScreen() {
-  const { agregarPublicacion } = usePublicaciones();
+function PublicarScreen() {
+  const { agregarPublicacion, objetos } = usePublicaciones();
+  const {usuario}=useAuth();
+  const {editar,perdido}=useLocalSearchParams<{editar?:string;perdido?:string}>();
+  const [listo,setListo]=useState(false);
+  const [preview,setPreview]=useState(false);
+  const inicializado=useRef('');
+  const ancho = useAncho();
   const [fechaDeHoy, setFechaDeHoy] = useState(() => Platform.OS === 'web' ? '' : fechaHoyLocal());
+  const [horaHallazgo, setHoraHallazgo] = useState('');
   const [formulario, setFormulario] = useState<EntradaPublicacion>(() => ({
     tipo: 'encontrado', titulo: '', categoria: '', lugar: LUGARES[0], zona: '',
     fechaSuceso: fechaDeHoy, descripcion: '',
@@ -57,14 +69,16 @@ export default function PublicarScreen() {
   const [seleccionandoFoto, setSeleccionandoFoto] = useState(false);
   const [enviando, setEnviando] = useState(false);
   const envioEnCurso = useRef(false);
-  const scroll = useRef<ScrollView>(null);
 
   useEffect(() => {
-    if (Platform.OS !== 'web') return;
+    const actualizarHora = () => setHoraHallazgo(fechaHoraHallazgo());
+    actualizarHora();
+    const intervalo = setInterval(actualizarHora, 1000);
     // El día local puede diferir del día en que se generó el HTML estático.
     const hoy = fechaHoyLocal();
     setFechaDeHoy(hoy);
     setFormulario((actual) => actual.fechaSuceso ? actual : { ...actual, fechaSuceso: hoy });
+    return () => clearInterval(intervalo);
   }, []);
 
   function actualizar<K extends keyof EntradaPublicacion>(campo: K, valor: EntradaPublicacion[K]) {
@@ -73,89 +87,46 @@ export default function PublicarScreen() {
     setErrorGeneral('');
   }
 
-  async function seleccionarFoto() {
-    setErrorFoto('');
-    // En web el selector debe abrirse directamente desde el toque del usuario.
-    // No bloqueamos el boton web: algunos navegadores no notifican la cancelacion.
-    if (Platform.OS !== 'web') setSeleccionandoFoto(true);
-    try {
-      const resultado = await ImagePicker.launchImageLibraryAsync({
-        mediaTypes: ['images'],
-        allowsMultipleSelection: false,
-        allowsEditing: false,
-        quality: 0.8,
-      });
-      if (resultado.canceled) return;
-      const foto = resultado.assets[0];
-      if (!foto?.uri) {
-        setErrorFoto('No pudimos leer esa foto. Selecciona otra imagen.');
-        return;
-      }
-      if (foto.fileSize && foto.fileSize > 10 * 1024 * 1024) {
-        setErrorFoto('Selecciona una foto de hasta 10 MB.');
-        return;
-      }
-      actualizar('fotoUri', foto.uri);
-    } catch {
-      setErrorFoto('No pudimos abrir tus fotos. Revisa los permisos de la aplicación e inténtalo otra vez.');
-    } finally {
-      setSeleccionandoFoto(false);
-    }
+  const clave=`findit-draft-${usuario?.id??'guest'}`;
+  const origen=objetos.find(x=>x.id===(editar??perdido));
+  useEffect(()=>{const token=`${usuario?.id??''}:${editar??''}:${perdido??''}`;if(!usuario||inicializado.current===token)return;if((editar||perdido)&&!origen)return;inicializado.current=token;let activo=true;setListo(false);if(origen){setFormulario(editar?{...origen,fotosNuevas:[]}:{tipo:'encontrado',titulo:origen.titulo,categoria:origen.categoria,lugar:origen.lugar,zona:origen.zona,fechaSuceso:fechaHoyLocal(),descripcion:''});setListo(true);}else{void AsyncStorage.getItem(clave).then(v=>{if(activo&&v)setFormulario(JSON.parse(v));}).catch(()=>undefined).finally(()=>{if(activo)setListo(true);});}return()=>{activo=false;};},[usuario,editar,perdido,origen,clave]);
+  useEffect(()=>{if(!listo||editar||perdido||!usuario)return;const timer=setTimeout(()=>{const {fotoBase64,fotoUri,fotoMime,fotosNuevas,...texto}=formulario;void AsyncStorage.setItem(clave,JSON.stringify(texto)).catch(()=>undefined);},500);return()=>clearTimeout(timer);},[formulario,listo,editar,perdido,usuario,clave]);
+  async function seleccionarFoto(camara=false) {
+    setErrorFoto('');setSeleccionandoFoto(true);
+    try {if(camara&&Platform.OS!=='web'){const permiso=await ImagePicker.requestCameraPermissionsAsync();if(!permiso.granted)throw new Error('Permite el acceso a la cámara.');}
+      const opciones:ImagePicker.ImagePickerOptions={mediaTypes:['images'],allowsMultipleSelection:!camara,quality:.8,base64:true,selectionLimit:5};
+      const resultado=camara?await ImagePicker.launchCameraAsync({...opciones,allowsMultipleSelection:false}):await ImagePicker.launchImageLibraryAsync(opciones);
+      if(resultado.canceled)return;
+      const fotos=resultado.assets.filter(a=>a.base64&&(!a.fileSize||a.fileSize<=10*1024*1024)).map(a=>({uri:a.uri,base64:a.base64!,mime:'image/jpeg'}));
+      if(!fotos.length)throw new Error('Selecciona imágenes válidas de hasta 10 MB.');
+      setFormulario(actual=>{const [principal,...resto]=fotos;const adicionales=[...(actual.fotosNuevas??[]),...(actual.fotoUri?fotos:resto)].slice(0,Math.max(0,4-(actual.fotos?.length??0)));return {...actual,...(!actual.fotoUri?{fotoUri:principal.uri,fotoBase64:principal.base64,fotoMime:principal.mime}:{}),fotosNuevas:adicionales};});
+    }catch(e){setErrorFoto(errorTexto(e));}finally{setSeleccionandoFoto(false);}
   }
-
   async function publicar() {
     if (envioEnCurso.current) return;
     const nuevosErrores = validarPublicacion(formulario);
     setErrores(nuevosErrores);
     if (Object.keys(nuevosErrores).length > 0) {
       setErrorGeneral('Revisa los campos marcados antes de continuar.');
-      scroll.current?.scrollTo({ y: 0, animated: true });
       return;
     }
     envioEnCurso.current = true;
     setEnviando(true);
     try {
-      await agregarPublicacion(formulario);
-      router.dismissTo('/');
+      const id=await agregarPublicacion(formulario,editar);
+      if(!editar&&!perdido)await AsyncStorage.removeItem(clave).catch(()=>undefined);
+      if(perdido){try{await rpc('link_action',{p_lost:perdido,p_found:id,action:'propose'});}catch{router.replace({pathname:'/detalle',params:{id,vincular:perdido}});return;}}
+      router.replace({pathname:'/detalle',params:{id}});
     } catch (error) {
       envioEnCurso.current = false;
       setEnviando(false);
-      setErrorGeneral(error instanceof Error ? error.message : 'No pudimos guardar la publicación.');
-      scroll.current?.scrollTo({ y: 0, animated: true });
+      setErrorGeneral(error instanceof Error ? error.message : 'No pudimos añadir la publicación. Revisa los datos y vuelve a intentarlo.');
     }
   }
 
-  return (
-    <SafeAreaView style={styles.pantalla}>
-      <View style={styles.cabecera}>
-        <View style={styles.cabeceraInterior}>
-          <MarcaFindIt ancho={112} />
-          <Pressable accessibilityRole="button" onPress={() => router.dismissTo('/')} style={styles.volver}>
-            <Text style={styles.enlace}>‹  Volver al inicio</Text>
-          </Pressable>
-        </View>
-      </View>
-
-      <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : Platform.OS === 'android' ? 'height' : undefined}>
-        <ScrollView ref={scroll} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.scroll}>
-          <View style={styles.contenido}>
-            <Text accessibilityRole="header" style={styles.titulo}>Publicar objeto</Text>
-            <Text style={styles.subtitulo}>Cuéntanos qué pasó y dónde. Los campos con * son obligatorios.</Text>
-
-            <View style={styles.aviso}>
-              <Text style={styles.avisoTitulo}>Publicación en FindIt</Text>
-              <Text style={styles.avisoTexto}>Tu publicación se guardará en la base de datos. Por ahora publica sin fotografía.</Text>
-            </View>
-            {errorGeneral !== '' && <Text accessibilityRole="alert" style={styles.resumenError}>{errorGeneral}</Text>}
-
-            <View style={styles.formulario}>
-              <View style={styles.tipoFila}>
-                <View style={styles.tipoOpcion}><Opcion texto="Encontré algo" seleccionada={formulario.tipo === 'encontrado'} onPress={() => actualizar('tipo', 'encontrado')} /></View>
-                <View style={styles.tipoOpcion}><Opcion texto="Perdí algo" seleccionada={formulario.tipo === 'perdido'} onPress={() => actualizar('tipo', 'perdido')} /></View>
-              </View>
-
-              <View style={styles.campo}>
-                <Text style={styles.etiqueta}>Foto (opcional)</Text>
+  const fotoPanel = (
+    <View style={styles.campo}>
+                <Text style={styles.etiqueta}>Fotos (hasta 5)</Text>
                 {formulario.fotoUri ? (
                   <View style={styles.fotoContenedor}>
                     <Image
@@ -164,13 +135,13 @@ export default function PublicarScreen() {
                       resizeMode="cover"
                       style={styles.foto}
                       onError={() => {
-                        actualizar('fotoUri', undefined);
+                        setFormulario(actual => ({ ...actual, fotoUri: undefined, fotoBase64: undefined, fotoMime: undefined }));
                         setErrorFoto('No pudimos mostrar esa foto. Prueba con otra imagen.');
                       }}
                     />
                   </View>
                 ) : (
-                  <Pressable accessibilityRole="button" disabled={seleccionandoFoto} onPress={seleccionarFoto} style={styles.anadirFoto}>
+                  <Pressable accessibilityRole="button" disabled={seleccionandoFoto} onPress={()=>void seleccionarFoto()} style={styles.anadirFoto}>
                     <Text accessible={false} style={styles.signoFoto}>+</Text>
                     <Text style={styles.anadirFotoTexto}>{seleccionandoFoto ? 'Abriendo fotos…' : 'Añadir foto'}</Text>
                     <Text style={styles.ayuda}>Selecciona una imagen de hasta 10 MB.</Text>
@@ -178,16 +149,33 @@ export default function PublicarScreen() {
                 )}
                 {formulario.fotoUri && (
                   <View style={styles.accionesFoto}>
-                    <Pressable accessibilityRole="button" disabled={seleccionandoFoto} onPress={seleccionarFoto} style={styles.botonTexto}>
-                      <Text style={styles.enlace}>Cambiar foto</Text>
+                    <Pressable accessibilityRole="button" disabled={seleccionandoFoto} onPress={()=>void seleccionarFoto()} style={styles.botonTexto}>
+                      <Text style={styles.enlace}>Añadir más fotos</Text>
                     </Pressable>
-                    <Pressable accessibilityRole="button" onPress={() => { actualizar('fotoUri', undefined); setErrorFoto(''); }} style={styles.botonTexto}>
+                    <Pressable accessibilityRole="button" onPress={() => { setFormulario(actual => ({ ...actual, fotoUri: undefined, fotoBase64: undefined, fotoMime: undefined })); setErrorFoto(''); }} style={styles.botonTexto}>
                       <Text style={styles.quitarTexto}>Quitar foto</Text>
                     </Pressable>
                   </View>
                 )}
-                {errorFoto !== '' && <Text accessibilityLiveRegion="polite" style={styles.error}>{errorFoto}</Text>}
+                {formulario.fotos?.map((url,i)=><View key={url}><Image source={{uri:url}} style={styles.foto}/><Boton alterno texto="Quitar foto" onPress={()=>setFormulario(x=>({...x,fotos:x.fotos?.filter((_,j)=>i!==j)}))}/></View>)}
+                {formulario.fotosNuevas?.map((f,i)=><View key={f.uri+i}><Image source={{uri:f.uri}} style={styles.foto}/><Boton alterno texto="Quitar foto" onPress={()=>setFormulario(x=>({...x,fotosNuevas:x.fotosNuevas?.filter((_,j)=>i!==j)}))}/></View>)}
+                {Platform.OS!=='web'&&<Boton alterno texto="Tomar foto" disabled={seleccionandoFoto} onPress={()=>void seleccionarFoto(true)}/>}
+                {errorFoto !== ''  && <Text accessibilityLiveRegion="polite" style={styles.error}>{errorFoto}</Text>}
               </View>
+  );
+  return (
+    <Marco titulo={editar?"Editar publicación":"Publicar objeto"} activo="Inicio">
+      <View style={[styles.contenido, ancho && { maxWidth: 1050 }]}>
+            {errorGeneral !== '' && <Text accessibilityRole="alert" style={styles.resumenError}>{errorGeneral}</Text>}
+
+            <View style={{flexDirection:ancho?'row':'column',gap:20,alignItems:ancho?'flex-start':'stretch'}}>
+            <View style={[styles.formulario,ancho?{flex:1,minWidth:0}:{width:'100%',backgroundColor:tema.fondo,borderWidth:0,padding:0}]}>
+              <View style={styles.tipoFila}>
+                <View style={styles.tipoOpcion}><Opcion texto="Encontré algo" seleccionada={formulario.tipo === 'encontrado'} onPress={() => {if(!editar&&!perdido)actualizar('tipo', 'encontrado');}} /></View>
+                <View style={styles.tipoOpcion}><Opcion texto="Perdí algo" seleccionada={formulario.tipo === 'perdido'} onPress={() => {if(!editar&&!perdido)actualizar('tipo', 'perdido');}} /></View>
+              </View>
+
+              {!ancho && fotoPanel}
 
               <Campo etiqueta="¿Qué objeto es? *" placeholder="Ej.: Llaves con llavero rojo" value={formulario.titulo} onChangeText={(valor) => actualizar('titulo', valor)} maxLength={80} error={errores.titulo} />
 
@@ -217,7 +205,10 @@ export default function PublicarScreen() {
                 {(ZONAS[formulario.lugar] ?? []).map((zona) => <Opcion key={zona} texto={zona} seleccionada={formulario.zona === zona} onPress={() => actualizar('zona', zona)} />)}
               </View>
 
-              <Campo
+              {formulario.tipo === 'encontrado' ? <>
+                <Campo etiqueta="Fecha y hora de hallazgo" value={editar?origen?.horaSuceso??origen?.fecha??'':horaHallazgo} editable={false} selectTextOnFocus={false} style={{ opacity: .85 }} />
+                <Text style={styles.ayuda}>Se registra automáticamente al publicar (hora de Honduras). No se puede modificar.</Text>
+              </> : <><Campo
                 etiqueta={formulario.tipo === 'perdido' ? 'Fecha de pérdida *' : 'Fecha de hallazgo *'}
                 placeholder="AAAA-MM-DD"
                 value={formulario.fechaSuceso}
@@ -227,24 +218,26 @@ export default function PublicarScreen() {
                 autoCapitalize="none"
                 error={errores.fechaSuceso}
               />
-              <Text style={styles.ayuda}>Formato: año-mes-día. Ejemplo: {fechaDeHoy || 'AAAA-MM-DD'}.</Text>
+              <Text style={styles.ayuda}>Formato: año-mes-día. Ejemplo: {fechaDeHoy || 'AAAA-MM-DD'}.</Text></>}
 
               <Campo etiqueta="Descripción (opcional)" placeholder="Describe el color, tamaño o dónde lo viste…" multiline value={formulario.descripcion} onChangeText={(valor) => actualizar('descripcion', valor)} maxLength={1000} error={errores.descripcion} />
               <Text style={styles.ayuda}>Usa una ubicación aproximada y reserva algún detalle del objeto para comprobar quién es su dueño.</Text>
 
+              {preview&&<View style={styles.aviso}><Text style={styles.avisoTitulo}>Vista previa</Text><Text style={styles.avisoTexto}>{formulario.titulo} · {formulario.tipo}</Text><Text style={styles.avisoTexto}>{formulario.lugar} · {formulario.zona} · {formulario.categoria}</Text><Text style={styles.avisoTexto}>{formulario.descripcion}</Text></View>}
+              <Boton alterno texto={preview?'Ocultar vista previa':'Vista previa'} onPress={()=>setPreview(!preview)}/>
               <Pressable
                 accessibilityRole="button"
                 accessibilityState={{ disabled: enviando, busy: enviando }}
-                disabled={enviando}
+                disabled={enviando||!listo||(!!editar&&origen?.ownerId!==usuario?.id)}
                 onPress={publicar}
                 style={({ pressed }) => [styles.publicarBoton, (pressed || enviando) && styles.presionado]}>
-                <Text style={styles.publicarTexto}>{enviando ? 'Añadiendo…' : 'Publicar objeto'}</Text>
+                <Text style={styles.publicarTexto}>{enviando ? 'Guardando…' : editar?'Guardar cambios':'Publicar'}</Text>
               </Pressable>
             </View>
-          </View>
-        </ScrollView>
-      </KeyboardAvoidingView>
-    </SafeAreaView>
+            {ancho && <View style={{flex:0.8,backgroundColor:tema.panel,borderColor:tema.borde,borderWidth:1,borderRadius:16,padding:16}}>{fotoPanel}</View>}
+            </View>
+      </View>
+    </Marco>
   );
 }
 
@@ -292,3 +285,4 @@ const styles = StyleSheet.create({
   publicarTexto: { color: '#FFFFFF', fontSize: 17, fontWeight: '700' },
 });
 
+export default protegerRutaWeb(PublicarScreen);

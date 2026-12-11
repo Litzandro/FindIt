@@ -1,10 +1,12 @@
-import { Text } from '@/components/ui/inter-text';
+import BotonTema from '@/components/ui/boton-tema';
+import IconoFindIt from '@/components/ui/icono-findit';
+import { Pressable, ScrollView, View, SafeAreaView } from '@/components/ui/modo-visual';
 import { router } from 'expo-router';
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { KeyboardAvoidingView, Platform, StyleSheet } from 'react-native';
+
 import { FormularioCuenta } from './FormularioCuenta';
 import { useCuenta } from '@/features/auth/use-cuenta';
-import { tema, tipografia } from '@/features/inicio/ui/tema-findit';
+import { tema } from '@/features/inicio/ui/tema-findit';
 import MarcaFindIt from '@/components/marca-findit';
 
 export default function CuentaMovil() {
@@ -14,9 +16,9 @@ export default function CuentaMovil() {
       <KeyboardAvoidingView style={styles.expandir} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
           <View style={styles.cabecera}>
-            <Pressable accessibilityRole="button" accessibilityLabel="Volver al inicio" onPress={() => router.replace('/')} style={styles.volver}><Text style={styles.volverTexto}>‹</Text></Pressable>
+            <Pressable accessibilityRole="button" accessibilityLabel="Volver al inicio" onPress={() => router.replace('/')} style={styles.volver}><IconoFindIt nombre="chevron-left" tamano={22}/></Pressable>
             <MarcaFindIt ancho={105} />
-            <View style={styles.espacio} />
+            <BotonTema/>
           </View>
           <View style={styles.formulario}><FormularioCuenta cuenta={cuenta} /></View>
         </ScrollView>
@@ -31,9 +33,5 @@ const styles = StyleSheet.create({
   scroll: { paddingHorizontal: 22, paddingTop: 12, paddingBottom: 45, flexGrow: 1 },
   cabecera: { minHeight: 65, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   volver: { width: 44, height: 44, borderRadius: 24, borderWidth: 1, borderColor: tema.borde, backgroundColor: tema.panel, alignItems: 'center', justifyContent: 'center' },
-  volverTexto: { fontSize: 28, color: tema.texto, lineHeight: 33 },
-  marca: { fontSize: 23, fontWeight: '800', letterSpacing: -0.7, fontFamily: tipografia.enfasis },
-  verde: { color: tema.verde }, naranja: { color: tema.terracota },
-  espacio: { width: 44 },
   formulario: { paddingTop: 36, width: '100%', maxWidth: 460, alignSelf: 'center' },
 });

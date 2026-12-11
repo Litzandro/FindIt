@@ -1,7 +1,9 @@
+import BotonTema from '@/components/ui/boton-tema';
+import { Pressable, ScrollView, View, SafeAreaView } from '@/components/ui/modo-visual';
 import { Text } from '@/components/ui/inter-text';
 import { router } from 'expo-router';
-import { KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { StyleSheet, useWindowDimensions } from 'react-native';
+
 import { FormularioCuenta } from './FormularioCuenta';
 import { useCuenta } from '@/features/auth/use-cuenta';
 import { tema, tipografia } from '@/features/inicio/ui/tema-findit';
@@ -13,7 +15,7 @@ export default function CuentaWeb() {
   const dosColumnas = width >= 760;
   return (
     <SafeAreaView style={styles.pantalla}>
-      <KeyboardAvoidingView style={styles.flex}>
+      <View style={styles.flex}>
         <View style={[styles.distribucion, !dosColumnas && styles.distribucionCompacta]}>
           {dosColumnas && (
             <View style={styles.panelIzquierdo}>
@@ -25,20 +27,23 @@ export default function CuentaWeb() {
               </View>
             </View>
           )}
-          <ScrollView style={styles.panelDerecho} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.scroll}>
-            {!dosColumnas && <Pressable accessibilityRole="button" onPress={() => router.replace('/')}><MarcaFindIt ancho={120} /></Pressable>}
+          <ScrollView style={[styles.panelDerecho, !dosColumnas && styles.panelCompacto]} keyboardShouldPersistTaps="handled" contentContainerStyle={[styles.scroll, !dosColumnas && styles.scrollCompacto]}>
+            <View style={styles.cabeceraFormulario}>
+              {!dosColumnas && <Pressable accessibilityRole="button" accessibilityLabel="Volver al inicio" onPress={() => router.replace('/')}><MarcaFindIt ancho={120} /></Pressable>}
+              <View style={{marginLeft:'auto'}}><BotonTema/></View>
+            </View>
             <View style={styles.formulario}><FormularioCuenta cuenta={cuenta} /></View>
           </ScrollView>
         </View>
-      </KeyboardAvoidingView>
+      </View>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  pantalla: { flex: 1, backgroundColor: tema.fondo },
-  flex: { flex: 1 },
-  distribucion: { flex: 1, flexDirection: 'row', minHeight: 700 },
+  pantalla: { flex: 1, width: '100%', minHeight: 0, backgroundColor: tema.fondo },
+  flex: { flex: 1, minHeight: 0 },
+  distribucion: { flex: 1, flexDirection: 'row', minHeight: 0 },
   distribucionCompacta: { flexDirection: 'column' },
   panelIzquierdo: { flex: 0.42, backgroundColor: tema.verde, padding: 34, justifyContent: 'space-between', minWidth: 300 },
   volverMarca: { alignSelf: 'flex-start', paddingVertical: 8 },
@@ -46,8 +51,11 @@ const styles = StyleSheet.create({
   marcaNaranja: { color: '#F6B48F' },
   panelLema: { paddingBottom: 42, maxWidth: 470 },
   lema: { color: tema.panel, fontWeight: '800', fontSize: 35, lineHeight: 41, letterSpacing: -1.3, fontFamily: tipografia.enfasis },
-  panelDerecho: { flex: 0.58 },
-  scroll: { flexGrow: 1, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 30, paddingVertical: 52 },
-  formulario: { maxWidth: 440, width: '100%' },
+  panelDerecho: { flex: 0.58, minHeight: 0, minWidth: 0 },
+  panelCompacto: { flex: 1, width: '100%' },
+  scrollCompacto: { justifyContent: 'flex-start', paddingTop: 16, paddingBottom: 40, gap: 24, paddingHorizontal: 22 },
+  scroll: { flexGrow: 1, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 30, paddingVertical: 32, gap:24 },
+  cabeceraFormulario:{width:'100%',maxWidth:440,flexDirection:'row',alignItems:'center',justifyContent:'space-between',flexShrink:0},
+  formulario: { flexShrink: 0, maxWidth: 440, width: '100%' },
   marca: { fontWeight: '800', fontSize: 26, marginBottom: 25 },
 });

@@ -1,5 +1,6 @@
+import { adaptarColor, useModoVisual, View } from './modo-visual';
 import { useEffect, useRef } from 'react';
-import { AccessibilityInfo, Animated, StyleSheet, View, type DimensionValue, type StyleProp, type ViewStyle } from 'react-native';
+import { AccessibilityInfo, Animated, StyleSheet, type DimensionValue, type StyleProp, type ViewStyle } from 'react-native';
 import { tema } from '@/features/inicio/ui/tema-findit';
 
 type SkeletonProps = {
@@ -11,6 +12,7 @@ type SkeletonProps = {
 
 /** Pulso suave, sin librerías extra y respetando la preferencia de reducir movimiento. */
 export function Skeleton({ width = '100%', height = 14, radius = 9, style }: SkeletonProps) {
+  const { oscuro } = useModoVisual();
   const opacidad = useRef(new Animated.Value(0.75)).current;
   useEffect(() => {
     let vigente = true;
@@ -26,7 +28,7 @@ export function Skeleton({ width = '100%', height = 14, radius = 9, style }: Ske
     return () => { vigente = false; animacion?.stop(); };
   }, [opacidad]);
 
-  return <Animated.View accessible={false} importantForAccessibility="no-hide-descendants" style={[{ width, height, borderRadius: radius, backgroundColor: tema.esqueleto, opacity: opacidad }, style]} />;
+  return <Animated.View accessible={false} importantForAccessibility="no-hide-descendants" style={[{ width, height, borderRadius: radius, backgroundColor: adaptarColor(tema.esqueleto, oscuro), opacity: opacidad }, style]} />;
 }
 
 /** Se puede colocar tanto en el catálogo web como en las tarjetas de la aplicación. */

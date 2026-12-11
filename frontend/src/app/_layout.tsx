@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { Stack } from 'expo-router';
+import Head from 'expo-router/head';
 import { useFonts } from 'expo-font';
 import * as SplashScreen from 'expo-splash-screen';
 import { Inter_400Regular } from '@expo-google-fonts/inter/400Regular';
@@ -11,7 +12,9 @@ import { Inter_900Black } from '@expo-google-fonts/inter/900Black';
 import { Platform, StatusBar } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { PublicacionesProvider } from '@/features/objetos/publicaciones';
+import { CasosProvider } from '@/features/casos/use-casos';
 import { AuthProvider } from '@/features/auth/auth-context';
+import { ModoVisualProvider, useModoVisual, adaptarColor } from '@/components/ui/modo-visual';
 import { tema } from '@/features/inicio/ui/tema-findit';
 
 // Mantener la pantalla de inicio nativa visible hasta disponer de Inter.
@@ -42,12 +45,22 @@ export default function RootLayout() {
 
   return (
     <SafeAreaProvider>
+      <ModoVisualProvider>
       <AuthProvider>
         <PublicacionesProvider>
-          <StatusBar barStyle="dark-content" />
-          <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: tema.fondo } }} />
+          <CasosProvider><Navegador /></CasosProvider>
         </PublicacionesProvider>
       </AuthProvider>
+      </ModoVisualProvider>
     </SafeAreaProvider>
   );
+}
+
+function Navegador() {
+  const { oscuro } = useModoVisual();
+  return <>
+    {Platform.OS==='web'&&<Head><title>FindIt</title><meta name="description" content="Encuentra y recupera objetos perdidos con FindIt."/></Head>}
+    <StatusBar barStyle={oscuro ? "light-content" : "dark-content"} />
+    <Stack screenOptions={{ title: 'FindIt', headerShown: false, contentStyle: { backgroundColor: adaptarColor(tema.fondo, oscuro) } }} />
+  </>;
 }

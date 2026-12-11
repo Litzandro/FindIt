@@ -2,7 +2,7 @@ import { getSupabaseClient } from '@/lib/supabase';
 import type { Session, User } from '@supabase/supabase-js';
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 
-type Perfil = { id: string; display_name: string };
+type Perfil = { id: string; display_name: string; phone?: string; community?: string; avatar_url?: string | null };
 
 type AuthContexto = {
   usuario: User | null;
@@ -73,7 +73,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setCargandoPerfil(true);
     void Promise.resolve(getSupabaseClient()
       .from('profiles')
-      .select('id,display_name')
+      .select('id,display_name,phone,community,avatar_url')
       .eq('id', id)
       .maybeSingle())
       .then(({ data, error }) => {

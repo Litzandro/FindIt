@@ -1,0 +1,14 @@
+import { protegerRutaWeb } from '@/features/auth/ui/proteger-ruta-web';
+import { useCallback,useEffect,useState } from 'react';
+import { router } from 'expo-router';
+import { View } from '@/components/ui/modo-visual';
+import { Text,TextInput } from '@/components/ui/inter-text';
+import { useAuth } from '@/features/auth/auth-context';
+import { usePublicaciones } from '@/features/objetos/publicaciones';
+import { Boton,Carga,Marco,ui } from '@/features/casos/ui/Marco';
+import { getSupabaseClient } from '@/lib/supabase';
+import { errorTexto } from '@/features/casos/colaboracion';
+function Guardados(){const {usuario}=useAuth();const {objetos}=usePublicaciones();const [ids,setIds]=useState<string[]>([]);const [alertas,setAlertas]=useState<{id:string;query:string}[]>([]);const [query,setQuery]=useState('');const [error,setError]=useState('');const [loading,setLoading]=useState(true);const cargar=useCallback(async()=>{if(!usuario)return;const db=getSupabaseClient();const [a,b]=await Promise.all([db.from('saved_posts').select('post_id'),db.from('search_alerts').select('id,query')]);if(a.error||b.error)setError((a.error||b.error)?.message??'Error');else{setIds(a.data.map(x=>x.post_id));setAlertas(b.data);}setLoading(false);},[usuario]);useEffect(()=>{void cargar();},[cargar]);async function accion(tipo:string,id?:string){setError('');try{const db=getSupabaseClient();const r=tipo==='crear'?await db.from('search_alerts').insert({query:query.trim()}):tipo==='alerta'?await db.from('search_alerts').delete().eq('id',id):await db.from('saved_posts').delete().eq('post_id',id);if(r.error)throw r.error;setQuery('');await cargar();}catch(e){setError(errorTexto(e));}}
+return <Marco titulo="Guardados y alertas">{loading?<Carga/>:<><View style={ui.tarjeta}><Text style={ui.negrita}>Mis publicaciones guardadas</Text>{ids.map(id=>{const o=objetos.find(x=>x.id===id);return <View key={id} style={ui.tarjeta}><Text style={ui.negrita}>{o?.titulo??'Publicación no disponible'}</Text>{o&&<Boton texto="Ver objeto" onPress={()=>router.push({pathname:'/detalle',params:{id}})}/>}<Boton alterno texto="Quitar de guardados" onPress={()=>void accion('quitar',id)}/></View>;})}{!ids.length&&<Text style={ui.muted}>Guarda objetos desde su detalle.</Text>}</View><View style={ui.tarjeta}><Text style={ui.negrita}>Alertas de búsqueda</Text><Text style={ui.muted}>Recibe un aviso cuando se publique un objeto que contenga estas palabras.</Text><TextInput style={ui.entrada} value={query} onChangeText={setQuery} placeholder="Ej. mochila negra" maxLength={100}/><Boton texto="Crear alerta" disabled={query.trim().length<2} onPress={()=>void accion('crear')}/>{alertas.map(a=><View key={a.id} style={ui.tarjeta}><Text style={ui.negrita}>{a.query}</Text><Boton alterno texto="Eliminar alerta" onPress={()=>void accion('alerta',a.id)}/></View>)}</View></>}{!!error&&<Text style={ui.error}>{error}</Text>}</Marco>;}
+
+export default protegerRutaWeb(Guardados);

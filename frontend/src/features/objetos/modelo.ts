@@ -1,8 +1,8 @@
 export type TipoObjeto = 'perdido' | 'encontrado';
 export type FiltroTipo = 'todos' | TipoObjeto;
 
-export const CATEGORIAS = ['Llaves', 'Bolsos y mochilas', 'Electrónicos', 'Otros'] as const;
-export const LUGARES = ['Universidad', 'Mall Megaplaza'] as const;
+export const CATEGORIAS = ['Llaves', 'Bolsos y mochilas', 'Electrónicos', 'Documentos', 'Ropa y accesorios', 'Botellas y termos', 'Otros'] as const;
+export const LUGARES = ['Universidad', 'Mall Megaplaza', 'Parque', 'Transporte público', 'Otros lugares'] as const;
 
 export type EntradaPublicacion = {
   titulo: string;
@@ -13,16 +13,29 @@ export type EntradaPublicacion = {
   fechaSuceso: string;
   descripcion: string;
   fotoUri?: string;
+  fotoBase64?: string;
+  fotoMime?: string;
+  fotos?: string[];
+  fotosNuevas?: {uri:string;base64:string;mime:string}[];
 };
 
 export type ObjetoPublicado = EntradaPublicacion & {
   id: string;
   fecha: string;
+  horaSuceso?: string;
   icono: string;
   esEjemplo: boolean;
+  ownerId?: string;
+  autor?: string;
+  estado?: 'open' | 'resolved' | 'archived';
 };
 
-// Usamos la fecha del dispositivo, sin convertirla a UTC.
+// FindIt opera en Honduras; la fecha de hallazgo se registra en el servidor.
+export function fechaHoraHallazgo(ahora = new Date()): string {
+  return new Intl.DateTimeFormat('es-HN', { timeZone: 'America/Tegucigalpa', dateStyle: 'short', timeStyle: 'short', hour12: false }).format(ahora);
+}
+
+// Para pérdidas se permite indicar una fecha anterior.
 export function fechaHoyLocal(): string {
   const ahora = new Date();
   const anio = String(ahora.getFullYear()).padStart(4, '0');
@@ -69,9 +82,9 @@ export function validarPublicacion(
     errores.zona = 'Escribe una zona de entre 2 y 100 caracteres.';
   }
 
-  if (!esFechaReal(entrada.fechaSuceso)) {
+  if (entrada.tipo === 'perdido' && !esFechaReal(entrada.fechaSuceso)) {
     errores.fechaSuceso = 'Escribe una fecha válida con el formato AAAA-MM-DD.';
-  } else if (entrada.fechaSuceso > fechaHoyLocal()) {
+  } else if (entrada.tipo === 'perdido' && entrada.fechaSuceso > fechaHoyLocal()) {
     // Las fechas válidas en este formato se pueden comparar como texto.
     errores.fechaSuceso = 'La fecha del suceso no puede estar en el futuro.';
   }

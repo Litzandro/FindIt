@@ -1,3 +1,4 @@
+import { adaptarColor, adaptarEstilo, useModoVisual } from './modo-visual';
 import {
   Text as NativeText,
   TextInput as NativeTextInput,
@@ -29,9 +30,11 @@ function estiloInter(style: TextProps['style'] | TextInputProps['style']): TextS
 }
 
 export function Text({ style, ...rest }: TextProps) {
-  return <NativeText {...rest} style={[style, estiloInter(style)]} />;
+  const { oscuro } = useModoVisual();
+  return <NativeText {...rest} style={[adaptarEstilo(style, oscuro), estiloInter(style)]} />;
 }
 
-export function TextInput({ style, ...rest }: TextInputProps) {
-  return <NativeTextInput {...rest} style={[style, estiloInter(style)]} />;
+export function TextInput({ style, placeholderTextColor, ...rest }: TextInputProps) {
+  const { oscuro } = useModoVisual();
+  return <NativeTextInput {...rest} placeholderTextColor={typeof placeholderTextColor === "string" ? adaptarColor(placeholderTextColor, oscuro, true) : placeholderTextColor} style={[adaptarEstilo(style, oscuro), estiloInter(style)]} />;
 }

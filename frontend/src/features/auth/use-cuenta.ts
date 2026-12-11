@@ -1,3 +1,4 @@
+import { urlAutenticacion } from './enlaces';
 import { useEffect, useState } from 'react';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useAuth } from '@/features/auth/auth-context';
@@ -17,7 +18,11 @@ function mensajeError(error: unknown): string {
 
 /** Lógica única de formulario y Supabase para las dos plataformas. */
 export function useCuenta() {
-  const { modo: solicitado } = useLocalSearchParams<{ modo?: string }>();
+  const { modo: solicitado, objeto } = useLocalSearchParams<{ modo?: string; objeto?: string }>();
+  function continuar() {
+    if (typeof objeto === 'string' && objeto) router.replace({pathname:'/detalle', params:{id:objeto}});
+    else router.replace('/');
+  }
   const auth = useAuth();
   const [modo, setModo] = useState<ModoCuenta>(solicitado === 'registrar' ? 'registrar' : 'ingresar');
   const [nombre, setNombre] = useState('');
@@ -60,18 +65,18 @@ export function useCuenta() {
       const supabase = getSupabaseClient();
       if (modo === 'registrar') {
         const { data, error: fallo } = await supabase.auth.signUp({
-          email, password: contrasena, options: { data: { display_name: nombreLimpio } },
+          email, password: contrasena, options: { data: { display_name: nombreLimpio }, emailRedirectTo: urlAutenticacion() },
         });
         if (fallo) throw fallo;
         setContrasena('');
         setConfirmacion('');
-        if (data.session) router.replace('/');
+        if (data.session) continuar();
         else setExito('Revisa tu correo para confirmar tu cuenta, si tu servidor lo requiere.');
       } else {
         const { error: fallo } = await supabase.auth.signInWithPassword({ email, password: contrasena });
         if (fallo) throw fallo;
         setContrasena('');
-        router.replace('/');
+        continuar();
       }
     } catch (fallo) { setError(mensajeError(fallo)); }
     finally { setProcesando(false); }
@@ -105,9 +110,9 @@ export function useCuenta() {
     if (procesando) return;
     setProcesando(true); setError(''); setExito('');
     try {
-      const { error: fallo } = await getSupabaseClient().auth.resetPasswordForEmail(email);
+      const { error: fallo } = await getSupabaseClient().auth.resetPasswordForEmail(email, { redirectTo: urlAutenticacion(true) });
       if (fallo) throw fallo;
-      setExito('Si existe una cuenta para ese correo, recibirás instrucciones. La URL de recuperación debe configurarse en Supabase para completar el proceso.');
+      setExito('Si existe una cuenta para ese correo, recibirás instrucciones. Abre el enlace en el mismo navegador o dispositivo.');
     } catch (fallo) { setError(mensajeError(fallo)); }
     finally { setProcesando(false); }
   }
